@@ -1,3 +1,5 @@
+using RSA_cryptography.Tests;
+
 namespace RSA_cryptography
 {
     public partial class Form1 : Form
@@ -5,7 +7,7 @@ namespace RSA_cryptography
         public Form1()
         {
             InitializeComponent();
-            
+            RSAKeyGeneratorTests.RunTests();
         }
     }
 }
