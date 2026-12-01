@@ -52,7 +52,7 @@ namespace RSA_cryptography
         private CardPanel decryptCard;
         private CardPanel traceCard;
 
-        public Form1() : this(new PendingRsaEngine())
+        public Form1() : this(new RsaEngine())
         {
         }
 
