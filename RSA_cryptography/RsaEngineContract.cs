@@ -3,9 +3,6 @@ using System.Collections.Generic;
 
 namespace RSA_cryptography
 {
-    // CONTRACT BETWEEN THE GUI AND THE TECHNICAL LEAD'S RSA IMPLEMENTATION.
-    // Keep these class names and public property names stable unless Form1.cs is updated too.
-
     public interface IRsaEngine
     {
         RsaKeyMaterial GenerateKeys(string p, string q, string e);
@@ -31,7 +28,6 @@ namespace RSA_cryptography
 
     public sealed class RsaOperationResult
     {
-        // Output is the final ciphertext for Encrypt(), or recovered plaintext for Decrypt().
         public string Output { get; set; }
         public IList<RsaTraceStep> Trace { get; set; }
 
@@ -47,9 +43,6 @@ namespace RSA_cryptography
         public string Formula { get; set; }
         public string Explanation { get; set; }
     }
-
-    // This placeholder lets the GUI compile and open before the RSA engine is ready.
-    // The technical lead replaces it with a class such as RsaEngine : IRsaEngine.
     public sealed class PendingRsaEngine : IRsaEngine
     {
         public RsaKeyMaterial GenerateKeys(string p, string q, string e)
