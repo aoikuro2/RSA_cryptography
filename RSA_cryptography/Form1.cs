@@ -5,7 +5,7 @@ namespace RSA_cryptography
         public Form1()
         {
             InitializeComponent();
-            RSA_cryptography.Tests.PrimeGeneratorTests.RunTests();
+            
         }
     }
 }
