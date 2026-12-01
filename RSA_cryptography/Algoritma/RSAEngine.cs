@@ -75,8 +75,7 @@ namespace RSA_cryptography
             return material;
         }
 
-        public RsaOperationResult Encrypt(
-            string plaintext, RsaKeyMaterial keys)
+        public RsaOperationResult Encrypt(string plaintext, RsaKeyMaterial keys)
         {
             if (keys == null)
                 throw new ArgumentNullException(nameof(keys));
@@ -86,56 +85,70 @@ namespace RSA_cryptography
 
             RSAKey key = RebuildKey(keys);
 
-            
-            if (key.N <= 255)
-                throw new ArgumentException(
-                    "The modulus must be greater than 255 for byte-based encoding.");
+            int k = GetModulusLength(key.N);
+            int maxBlockSize = k - 11;
 
-            byte[] bytes = Encoding.UTF8.GetBytes(plaintext);
+            if (maxBlockSize < 1)
+                throw new ArgumentException(
+                    "RSA modulus is too small for PKCS#1 v1.5 padding.");
+
+            byte[] message = Encoding.UTF8.GetBytes(plaintext);
 
             List<string> ciphertextBlocks = new List<string>();
             RsaOperationResult result = new RsaOperationResult();
 
-            for (int i = 0; i < bytes.Length; i++)
+            for (int i = 0; i < message.Length; i += maxBlockSize)
             {
-                BigInteger message = bytes[i];
-                List<string> calculationTrace = new List<string>();
+                int length = Math.Min(maxBlockSize, message.Length - i);
 
-                BigInteger encrypted = RSAEncryption.Encrypt(
-                    message, key, calculationTrace);
+                byte[] messageBlock = new byte[length];
+                Array.Copy(message, i, messageBlock, 0, length);
+
+                byte[] paddedBlock = RSAPadding.Pad(messageBlock, k);
+
+                BigInteger paddedMessage = new BigInteger(
+                    paddedBlock, isUnsigned: true, isBigEndian: true);
+
+                BigInteger encrypted = RSAEncryption.Encrypt(paddedMessage, key);
 
                 ciphertextBlocks.Add(
                     encrypted.ToString(CultureInfo.InvariantCulture));
 
-                
                 if (i == 0)
                 {
                     result.Trace.Add(new RsaTraceStep
                     {
-                        Title = "Plaintext encoding",
-                        Formula = "M = " + message,
-                        Explanation = "The first UTF-8 byte is converted into an integer."
+                        Title = "PKCS#1 v1.5 Padding",
+                        Formula = "EM = 00 || 02 || PS || 00 || M",
+                        Explanation =
+                            "The first plaintext block is encoded with PKCS#1 v1.5 padding. " +
+                            "PS contains random non-zero bytes and has at least 8 bytes."
                     });
 
-                    AddCalculationTrace(
-                        result.Trace, calculationTrace);
+                    result.Trace.Add(new RsaTraceStep
+                    {
+                        Title = "RSA Encryption",
+                        Formula = "C = EM^e mod n",
+                        Explanation =
+                            "The padded message is converted into an integer and encrypted."
+                    });
                 }
             }
 
-            result.Output = String.Join(" ", ciphertextBlocks);
+            result.Output = string.Join(" ", ciphertextBlocks);
 
             result.Trace.Add(new RsaTraceStep
             {
-                Title = "Encryption completed",
-                Formula = "C = " + result.Output,
-                Explanation = "Ciphertext blocks are represented as decimal numbers separated by spaces."
+                Title = "Encryption Completed",
+                Formula = "C = EM^e mod n",
+                Explanation = "All plaintext blocks have been encrypted."
             });
 
             return result;
         }
 
-        public RsaOperationResult Decrypt(
-            string ciphertext, RsaKeyMaterial keys)
+
+        public RsaOperationResult Decrypt(string ciphertext, RsaKeyMaterial keys)
         {
             if (keys == null)
                 throw new ArgumentNullException(nameof(keys));
@@ -145,9 +158,11 @@ namespace RSA_cryptography
 
             RSAKey key = RebuildKey(keys);
 
-            if (key.N <= 255)
+            int k = GetModulusLength(key.N);
+
+            if (k < 11)
                 throw new ArgumentException(
-                    "The modulus must be greater than 255 for byte-based encoding.");
+                    "RSA modulus is too small for PKCS#1 v1.5 padding.");
 
             string[] blocks = ciphertext.Split(
                 new char[] { ' ', '\r', '\n', '\t', ',' },
@@ -166,28 +181,47 @@ namespace RSA_cryptography
                     CultureInfo.InvariantCulture,
                     out encrypted))
                 {
-                    throw new FormatException(
-                        "Invalid ciphertext block: " + blocks[i]);
+                    throw new FormatException("Invalid ciphertext block.");
                 }
 
-                List<string> calculationTrace = new List<string>();
+                BigInteger decrypted = RSADecryption.Decrypt(encrypted, key);
 
-                BigInteger decrypted = RSADecryption.Decrypt(
-                    encrypted, key, calculationTrace);
+                byte[] paddedBlock = decrypted.ToByteArray(
+                    isUnsigned: true,
+                    isBigEndian: true);
 
-                if (decrypted < 0 || decrypted > 255)
-                {
-                    throw new FormatException(
-                        "Decrypted block is outside the valid byte range.");
-                }
+                // Restore leading zero bytes to the modulus length.
+                if (paddedBlock.Length > k)
+                    throw new FormatException("Invalid decrypted block.");
 
-                decryptedBytes.Add((byte)decrypted);
+                byte[] fixedBlock = new byte[k];
 
-                
+                Array.Copy(
+                    paddedBlock, 0,
+                    fixedBlock, k - paddedBlock.Length,
+                    paddedBlock.Length);
+
+                byte[] messageBlock = RSAPadding.Unpad(fixedBlock);
+
+                decryptedBytes.AddRange(messageBlock);
+
                 if (i == 0)
                 {
-                    AddCalculationTrace(
-                        result.Trace, calculationTrace);
+                    result.Trace.Add(new RsaTraceStep
+                    {
+                        Title = "RSA Decryption",
+                        Formula = "EM = C^d mod n",
+                        Explanation =
+                            "The ciphertext block is decrypted using the private exponent."
+                    });
+
+                    result.Trace.Add(new RsaTraceStep
+                    {
+                        Title = "Remove PKCS#1 v1.5 Padding",
+                        Formula = "M = Unpad(EM)",
+                        Explanation =
+                            "The padding structure is checked and removed to recover the original message block."
+                    });
                 }
             }
 
@@ -199,18 +233,26 @@ namespace RSA_cryptography
             catch (DecoderFallbackException)
             {
                 throw new FormatException(
-                    "Decrypted bytes are not valid UTF-8 text.");
+                    "Decrypted data is not valid UTF-8 text.");
             }
 
             result.Trace.Add(new RsaTraceStep
             {
-                Title = "Decryption completed",
-                Formula = "M = C^d mod n",
-                Explanation = "The recovered numerical blocks have been converted back into UTF-8 text."
+                Title = "Decryption Completed",
+                Formula = "Plaintext = UTF8Decode(M)",
+                Explanation = "All decrypted blocks have been combined and decoded."
             });
 
             return result;
         }
+
+
+        private static int GetModulusLength(BigInteger n)
+        {
+            byte[] bytes = n.ToByteArray(isUnsigned: true, isBigEndian: true);
+            return bytes.Length;
+        }
+
 
         private static RSAKey RebuildKey(RsaKeyMaterial keys)
         {
